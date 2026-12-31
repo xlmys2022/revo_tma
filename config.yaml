@@ -1,0 +1,103 @@
+seed: 42
+envs: 1024
+method: tconv
+methods:  # 触觉通道, 时序模型
+  tconv: [cone, tconv]
+  gru: [cone, gru]
+  binary: [binary, tconv]
+  normal: [normal, tconv]
+  shear: [shear, tconv]
+  rma: [none, tconv]
+  reactive: [binary, none]
+sim:
+  physics_hz: 500
+  impratio: 10
+  constraint_impedance: [0.9999, 0.9999, 0.001]
+  control_hz: 50
+  safety_rad: 0.15
+  safety_slide: 0.002
+  increment: [0.02, 0.05]  # arm/hand rad per full-scale action, additionally speed-limited
+  seconds: 20
+  settle: 3
+  nconmax: 64
+  njmax: 384
+  iterations: 12
+  ls_iterations: 12
+  initial: [0, 0.35, 1.45, 0, -1.8, 0, 0.08727, 0.17453, 0.08727, 0.08727, 0.08727, 0.08727]
+  mount_xyz: [0, 0, 0]
+  mount_quat: [1, 0, 0, 0]
+  center: [0.595, 0.01, 0.573]
+  release_deg: 30
+  latch_overlap: 0.012
+  max_knob_deg: 65
+  max_hinge_deg: 100
+# 固定值、均匀下限、上限。长度 m，角度 rad，质量 kg，力矩 N·m
+domain:
+  radius:       [0.0275, 0.020, 0.035]
+  ratio:        [0.70, 0.40, 1.0]
+  height:       [0, -0.05, 0.05]
+  stiffness:    [0.80, 0.10, 1.50]
+  preload:      [0.155, 0.01, 0.30]
+  slide:        [0.95, 0.4, 1.5]
+  spin:         [0.002, 0.001, 0.005]
+  lever:        [0.175, 0.15, 0.20]
+  mass:         [3.0, 1.0, 5.0]
+  kp_scale:     [1, 0.8, 1.2]
+  kd_scale:     [1, 0.8, 1.2]
+  effort_scale: [1, 0.8, 1.0]
+  base_xy:      [0, -0.02, 0.02]
+  base_yaw:     [0, -0.05, 0.05]
+  q_start:      [0, -0.035, 0.035]
+sensor:
+  footprint: 0.012
+  cap: 20.0
+  dead: 0.1
+  beta: [0.5, 0.3, 0.8]
+  frame_rad: 0.0873
+  sigma_n: 0.12
+  sigma_alpha: 0.035
+  sigma_phi: 0.052
+  dropout: 0.02
+  failure: 0.025
+  sigma_q: 0.003
+  sigma_pos: 0.002
+  sigma_axis: 0.015
+  sigma_radius: 0.001
+reward:
+  reach: 0.20
+  length: 0.06
+  eta: 0.25
+  knob: 60.0
+  hinge: 100.0
+  knob_cap_deg: 60
+  hinge_cap_deg: 30
+  action: 0.0005
+  change: 0.001
+learn:
+  history: 100
+  latent: 8
+  actor: [256, 256, 128]
+  critic: [256, 256, 128]
+  privileged: [128, 64]
+  temporal_width: 64
+  rollout: 32
+  batch: 4096
+  gru_chunk: 512
+  epochs: 4
+  lr: 0.0003
+  fine_lr: 0.0001
+  adapt_lr: 0.001
+  adapt_epochs: 1
+  std: 0.40
+  gamma: 0.99
+  gae: 0.95
+  clip: 0.2
+  entropy: 0.001
+  value: 0.5
+  grad_norm: 1.0
+  target_kl: 0.025
+  clean_updates: 6000
+  noisy_updates: 6000
+  adapt_steps: 200000000
+  save_every: 100
+  log_every: 10

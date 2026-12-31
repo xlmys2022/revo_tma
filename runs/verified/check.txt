@@ -1,0 +1,9 @@
+hinge locked=0.242° released=59.533°
+middle pad (N) [-0.9244420528411865, -0.6987322568893433, 1.2634332180023193]
+tconv 47 ok
+gru 47 ok
+binary 35 ok
+normal 35 ok
+shear 39 ok
+rma 31 ok
+reactive 35 ok

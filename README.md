@@ -1,1 +1,104 @@
-# revo_tma
+# Revo TMA · 固定基座圆旋钮开门
+
+仿真平台为 RML63II-6FB 六轴臂和 BrainCo Revo2 触觉版右手。采用 mjlab 的 Simulation、MuJoCo Warp 的批量刚体与接触求解、PyTorch 的 PPO 和在线潜变量回归。只依靠策略产生 12 维位置增量。没有真机接口、视觉、执行期 IK、轨迹、抓取约束或手工切换动作。
+
+依据 [TMA v1 正文，特别是 III–V 节、图 2–5 和表 I](https://arxiv.org/html/2611.18976v1)、[9 页 PDF](https://arxiv.org/pdf/2611.18976v1) 与[项目页](https://humanoid-tma.github.io/)。v1 末尾为参考文献，未见另附的算法附录。这里复现的是公开算法与协议，短训权重仅用于检查流程。
+
+## 运行
+
+本机已创建 `revo_tma`。换机时用 `conda create -n revo_tma python=3.11 pip -y`，激活后执行 `python -m pip install -r requirements.txt`。需要 CUDA。首次使用会为本机编译 Warp 内核，可能数分钟没有进度输出。mjlab 依赖的 TorchScript 弃用提示和轴杆圆柱的 MULTICCD 提示是已知项，圆柱与网格或盒子每对至多一个接触点，旋钮外缘为独立椭球。
+
+```bash
+cd /home/mr-beaver/Documents/robot/revo_tma
+conda activate revo_tma
+python check.py
+
+# 固定物理参数，短跑无噪声 PPO
+python train.py oracle --fixed --updates 100 --out runs/quick
+python eval.py runs/quick/last.pt --oracle --fixed --clean --episodes 32
+
+# 完整随机化。先干净观测，自动切换带噪声微调，再在线训练学生
+python train.py oracle --method tconv --out runs/main
+python train.py adapt --from runs/main/last.pt --out runs/student
+python eval.py runs/student/deploy.pt --episodes 4096 --seed 1000
+python eval.py runs/student/deploy.pt --render
+python eval.py runs/student/deploy.pt --record runs/replay.mp4
+
+# 中断后分别使用对应命令。省略 --updates/--steps 会跑到该阶段默认总预算
+python train.py oracle --resume runs/main/last.pt
+python train.py adapt --resume runs/student/last.pt
+```
+
+短跑两阶段可设 `--updates 30 --clean-updates 3` 再对 adapt 设 `--updates 12`。训练时 `--steps` 和 `--updates` 指本次新增预算，前者按完整 rollout 向上取整。每次更新最多 32 个主动控制步，回合末截短。新训练默认输出到 `runs/方法_dr或fixed_种子/阶段/`，已存在日志时请换 `--out` 或续训。训练检查点带配置、优化器、进度、随机数状态、当前物理状态、滤波器、指标和历史。恢复使用原并行数与配置，GPU 接触规约次序可能导致数值差异。切换观测噪声时重新采样回合，避免混用干净与带噪历史。
+
+每次保存原子替换 `last.pt`，预训练结束另存 `clean.pt`。二阶段和 Reactive 同时生成 `deploy.pt`，仅含运行配置、计数和部署网络。评估默认使用随机物理、带噪观测、确定性均值动作。显式加 `--oracle` 才能用特权教师诊断。回放默认一个回合，录制首个世界。无桌面用 `--record`，默认 EGL。可加 `--csv 路径` 指定评估输出。
+
+## 对照实验
+
+| 方法 | 参数 | 每帧触觉 | 普通观测维度 | 训练 |
+|---|---|---|---:|---|
+| TMA-TConv | tconv | 四指各 4 维锥坐标 | 47 | 两阶段 |
+| TMA-GRU | gru | 同上 | 47 | 同一教师，换 GRU |
+| Binary Contact | binary | 感测区内接触位 | 35 | 两阶段 |
+| Normal Load | normal | 非负法向力 | 35 | 两阶段 |
+| Shear Components | shear | 两个有符号切向分量 | 39 | 两阶段 |
+| RMA | rma | 无触觉，保留本体、位置目标和几何 | 31 | 两阶段 |
+| Reactive Policy | reactive | 二值接触 | 35 | 三帧直接 PPO，无潜变量 |
+
+按[论文 V-B、V-C](https://arxiv.org/html/2611.18976v1#S5)区分二值消融和 Reactive。后两种基准原用于真机比较，此处统一放至仿真。所有方法共用物理、初始分布、奖励、动作、截断、训练超参数与评估标准。信号消融同时替换 Actor 和学生的触觉，分别重训教师，绝不把全触觉教师的输入简单清零。以下复用之前训练的主教师。
+
+```bash
+python train.py adapt --method gru --from runs/main/last.pt --out runs/gru
+python eval.py runs/gru/deploy.pt --episodes 4096
+for m in binary normal shear rma; do
+  python train.py oracle --method "$m" --out "runs/$m/oracle" &&
+  python train.py adapt --from "runs/$m/oracle/last.pt" --out "runs/$m/student" &&
+  python eval.py "runs/$m/student/deploy.pt" --episodes 4096
+done
+python train.py oracle --method reactive --out runs/reactive
+python eval.py runs/reactive/deploy.pt --episodes 4096
+```
+
+论文表 I 用 3 个种子、每种子 4096 回合。正式比较需为各方法用相同的三个训练种子分别训练，例如 42、43、44，使用 `--seed` 和独立输出目录，学生默认继承教师种子。按种子配对评估，保持评估并行数和评估种子相同。汇总三个独立成功率的均值和标准差。仅改变评估种子无法替代独立训练。
+
+## 机制与取舍
+
+- `scene.py` 在内存拼接 `assets/` 中的模型。机械臂复制自相邻 `realman_rl_simtoreal/assets/robots/rml63` 的动力学 MJCF、含速度的 URDF 和网格，沿用 132.2 mm 末轴与基座装配排除。手复制自 `revo_dex/assets`，保留 390 g 质量、惯量、网格、自碰撞、5 个触觉组件和 5 组远近端等式耦合。上游为 [RealMan](https://github.com/RealManRobot/rm_models) 和 [BrainCo](https://github.com/BrainCoTech/brainco-description)，再分发前请核对各自许可。法兰同轴直装为假设，未加入未知转接件，位置与四元数可配置。
+- 基座系替代骨盆系。去掉双腿、腰、左臂、固定的重力和零基座速度。动作依次为 J1–6、拇指屈伸、拇指对掌、食、中、无名、小指。高斯动作裁至 ±1，积分到累计位置目标，在关节范围内按物理步插值，由原位置伺服做 PD。满幅增量上限 0.02/0.05 rad，再取主动和耦合关节更严格的速度限制。耦合比分别为 1 和 1.155。臂额定限矩为 60/60/30/30/10/10 N·m，手为 1.1/0.5/2/2/2/2 N·m。速度上限作用于目标，碰撞产生的瞬时实测速度不硬裁剪。
+- 旋钮绕局部 X 轴转动，弹簧参考为负预载除以刚度，刚度项和预载共同阻碍正转。直线锁舌与旋钮以等式约束耦合，名义 30° 回缩 12 mm，物理锁孔有挡板、侧壁和间隙。门扇绕竖直铰链运动。没有按角度开关碰撞或写门角的逻辑。门框通过固定整回合的 mocap 位姿设置相对安装变换，门扇、旋钮、锁舌仍是受力自由度。旋钮使用连续轴对称椭球，轴向比作为形状标识，未拟合四款实物 CAD。旋钮总成等效惯量和转轴阻尼为假设值。
+- `env.py` 每步取拇、食、中、无名指 touch 与 distal 网格上距触点中心 12 mm 内的旋钮外缘接触。按 geom 顺序还原指对物施力，椭圆摩擦锥前 3 个约束分量变换到世界系、求和、转到指腹系。拇指局部 +Z 和其余触片局部 +X 作为传感器外法线。先逐分量限幅 ±20 N，再一阶低通、模长 ≤0.1 N 归零。保留 n、atan2(切向模长,n)、sinφ、cosφ，切向模长 <1e−6 N 时方向两项归零。每回合清空滤波状态。触觉标定、时响、失效按回合固定，锥坐标噪声和丢帧逐步采样。二值信号使用接触位并共享掉线机制，切向消融在带噪时对切向幅度和方向作极坐标扰动。
+- 普通输入仅为 12 个实测主动角、12 个累计目标、对应触觉和 7 个旋钮几何量（中心、轴向、半径）。不含物理参数、接触标签之外的机制状态或真值速度。普通几何来自仿真，带噪时模拟估计误差。特权 14 维按公式 11 组织为刚度、预载、滑动和扭转摩擦、门质量、手驱动平均 Kp/Kd/限矩、形状、力臂、门角、旋钮角及二者角速度。
+- `policy.py` 用三帧普通输入与 8 维 tanh 教师潜变量联合训练 Actor 和 Privileged Encoder。非对称 Critic 额外看到特权量和主动关节速度。PPO 使用 GAE、剪裁目标与 KL 提前停止。第二阶段只更新 Adaptation Encoder。学生用含当前帧的 100 帧历史生成潜变量和在线动作，教师只提供监督标签，冻结的动作标准差用于探索。部署只需普通帧。历史用首帧填充，每次保存 100+32 帧，滑窗共享存储，抽取小批量时才物化窗口。1024 环境下原始缓冲约 24.2 MiB。
+- 四指到旋钮圆周距离的指数均值作为接近奖励。旋钮与铰链只奖励超过本回合历史最大值的部分，分别封顶 60°/30°。在无效抓取时也更新历史峰值。基于噪声前感测区接触，拇指加至少两指权重 1，加一指权重 0.25，其余 0。铰链增量还要求当前旋钮达到解锁角。动作和动作差分的平方和始终扣分。评估 G 要求完整抓取连续 50 个控制步，S 要求同样的持续抓取且此时门角严格大于 15°。不以单独的历史角度峰值判成功。CSV 角度是逐回合最大值，单位为度。
+- `config.yaml` 保存训练、对照和随机化参数。domain 三元组依次为固定值、均匀下界和上界。半径、轴向比、高度跨度、刚度、预载、滑动摩擦、力臂和门质量使用论文范围。同步修改碰撞体包围盒、门板惯量、锁舌位置及派生常量。扭转摩擦、驱动与传感器扰动幅度、初始姿态、锁体尺寸、奖励权重、滤波系数、网络宽度、优化器、归一化和安全阈值未公开，取值见配置及实现。真机驱动与触片没有重新标定。
+- [论文 V-A](https://arxiv.org/html/2611.18976v1#S5.SS1) 使用 8192 环境、200 Hz 物理、50 Hz 控制、20 秒回合（含 3 秒静置）。本机保留控制和时长，物理改为 500 Hz。静置期间真实积分并积累观测历史，不用无效动作更新 PPO。控制采样时关节越限或耦合误差超过 0.15 rad，或锁舌越限、传动误差超过 2 mm 则安全终止，该回合计失败。终止后仅停放失效世界，后续帧不训练，整批到时一起重置。接触容量溢出或非有限值会报错。
+
+## 本机验证与建议预算
+
+结果在 [runs/verified](runs/verified/)。RTX 3060 Laptop 6 GB、Python 3.11、CUDA 版 PyTorch 2.14.1、mjlab 1.6.2、MuJoCo 和 MuJoCo Warp 3.11.0。短训为功能与容量验证，不能据此推断正式成功率。
+
+1. [物理与方法检查](runs/verified/check.txt) 中，给门轴施加 1 N·m 测试负载 0.4 秒，闭锁约 0.242°，另加 0.75 N·m 旋钮测试力矩后约 59.53°。验证了锁舌位移、触片正向压缩、静置、目标限速、进度峰值和嵌套指标。加载与合成指标测试只在 check.py 中，训练和评估没有这些外力。另用离线运动学检查确认名义几何有四指同时覆盖感测区的构型，也能到达门开 16°、旋钮转 35° 的静态构型。这只证明可达。
+2. 512 个随机世界的满速合指压力测试中，200 Hz 下各环境最大耦合误差的中位数约 0.256 rad，改回本地模型的 500 Hz 和摩擦阻抗比 10 后约 0.028 rad。保留耦合比和伺服限矩，收紧耦合与关节限位的求解阻抗。初版锁舌传动在碰撞时偏软，已将传动与机械限位的求解时间常数收紧到 4 ms，保留 2 mm 安全阈值。1024 环境 PPO 最后一个完整回合批次中 1 个安全终止。
+3. [Oracle 日志](runs/verified/oracle/train.csv) 覆盖 3 次无噪声和 27 次带噪更新，共 968,703 个有效样本。[TConv 日志](runs/verified/adapt/train.csv) 覆盖 12 次在线更新加一次续训，共 425,984 个样本。冻结网络逐张量相同，部署文件没有教师与 Critic。GRU 的反向传播按 512 窗口分块累积梯度，保持完整批次均值后再执行一次 Adam 更新。七种配置都经过前向与反向检查。未跑完整的多种子对照实验。
+4. [部署评估 CSV](runs/verified/adapt/eval_policy_dr_noisy_1000_32.csv) 使用随机物理、带噪观测和种子 1000。32 个回合中 G 和 S 均为 0，安全终止为 0。旋钮与门板的回合峰值均值分别为 7.085°、0.261°，单回合最高分别为 36.439°、1.266°。偶然转动不足以说明学会抓取。[回放](runs/verified/rollout.mp4) 是首回合，960×640，25 fps，20 秒。
+
+可在本机直接重放短训权重或复测评估。
+
+```bash
+python eval.py runs/verified/adapt/deploy.pt --episodes 32 --seed 1000 --csv runs/recheck.csv
+python eval.py runs/verified/adapt/deploy.pt --render --episodes 32 --seed 1000 --csv runs/replay_eval.csv
+```
+
+并行度对比使用各自前 10 次 PPO 更新，均在第 3 次结束后打开噪声。SPS 以有效主动控制样本除以壁钟时间，计入重置、静置、推理和优化，排除初始化和首次编译。显存是日志点采样的全卡已用量最大值，含桌面、CUDA 上下文和 Warp 分配。另有 torch_peak_mib 记录 PyTorch 峰值。接触密度、温度与功率会影响速度。
+
+| 并行数 | 前 10 次更新有效样本 | 平均 SPS | 全卡已用 MiB |
+|---:|---:|---:|---:|
+| [512](runs/verified/bench512/train.csv) | 163,840 | 14,272 | 971 |
+| [1024](runs/verified/oracle/train.csv) | 327,680 | 21,388 | 1,611 |
+| [2048](runs/verified/bench2048/train.csv) | 655,360 | 28,591 | 2,753 |
+
+默认 1024，给长回合接触和第二阶段留余量。2048 的前段吞吐更高，固定更新次数时采样量也会翻倍。1024 的 30 次 PPO 更新含一次完整带噪回合批次，平均 16,746 SPS，1,615 MiB。TConv 首次 12 次更新为 15,375 SPS，2,077 MiB。GRU 的 2 次功能测试为 14,235 SPS，2,403 MiB。
+
+建议从固定环境 100 次更新检查训练状态，再从头跑随机化训练。正文给出教师 12,000 次更新，图 5 在约 6000 次开启噪声，因此默认取 6000+6000。按 1024 个世界、32 步 rollout、回合末截短估算约 3.87 亿个主动样本，实际会因提前终止略少。学生按论文取 2 亿样本。直接外推约 6.4 小时和 3.6 小时，密集接触下可能明显变慢。论文未给出每次更新采样长度，并行数也不同，更新数相同并不保证与论文采样量相同。
+
+先看完整回合的 G、S、failed 及角度分布。若 G 长期为零，优先排查手指覆盖、动作尺度、接近奖励和优化稳定性。若 G 上升而 S 停滞，再查打滑、旋钮弹簧负载和锁舌误差。建议用多个独立种子确认趋势。保留真实接触、额定驱动上限及同一对照预算。
