@@ -11,6 +11,10 @@ import warp as wp
 
 from scene import build, transmission, FINGERS, HALF_T, HALF_H, EDGE, GAP
 
+METRICS = ("return", "grasp", "open", "knob_deg", "hinge_deg", "failed",
+           "active_return", "r_reach", "r_knob", "r_hinge", "pen_action", "pen_change",
+           "pinch_rate", "full_rate", "unlock_rate")
+
 
 @wp.kernel
 def collect(ncon: wp.array[int], world: wp.array[int], pair: wp.array[wp.vec2i],
@@ -133,6 +137,8 @@ class Door:
         self.opened = torch.zeros_like(self.grasp)
         self.failed = torch.zeros_like(self.grasp)
         self.returns = torch.zeros(n, device="cuda")
+        # Active return, five weighted components, three event counts and live steps.
+        self.episode_sums = torch.zeros((n, 10), device="cuda")
         self.ncon, self.nefc = wp.to_torch(d.nacon), wp.to_torch(d.nefc)
         self.pairs = wp.to_torch(d.ncollision)
         self.overflow = torch.zeros((), dtype=torch.bool, device="cuda")
@@ -224,7 +230,7 @@ class Door:
         self._calibrate()
         self.t = 0
         for v in (self.previous, self.filtered, self.peak, self.held, self.grasp,
-                  self.opened, self.returns, self.overflow, self.failed):
+                  self.opened, self.returns, self.episode_sums, self.overflow, self.failed):
             v.zero_()
         self.sim.forward()
         return self.observe()
@@ -281,18 +287,25 @@ class Door:
         hinge, knob = self.q[:, -3], self.q[:, -2]
         def progress(angle, key, i):
             return (angle.clamp_max(math.radians(r[key+"_cap_deg"])) - self.peak[:, i]).clamp_min(0)
-        move = r["knob"]*progress(knob, "knob", 1)
-        move += r["hinge"]*progress(hinge, "hinge", 0)*(knob >= self.release)
+        released = knob >= self.release
+        r_knob = gate * r["knob"] * progress(knob, "knob", 1)
+        r_hinge = gate * r["hinge"] * progress(hinge, "hinge", 0) * released
         self.peak.copy_(torch.where(self.failed[:, None], self.peak,
                                     torch.maximum(self.peak, self.q[:, -3:-1])))
-        penalty = r["action"]*action.square().sum(1) + r["change"]*(action-self.previous).square().sum(1)
+        pen_action = r["action"]*action.square().sum(1)
+        pen_change = r["change"]*(action-self.previous).square().sum(1)
         self.previous.copy_(action)
         self.held.add_(1).mul_(full)
         sustained = self.held >= self.hz
         self.grasp = (self.grasp | sustained) & ~self.failed
         self.opened = (self.opened | (sustained & (hinge > math.radians(15)))) & ~self.failed
-        reward = (reach + gate*move - penalty).masked_fill(self.failed, 0)
+        reward = (reach + (r_knob + r_hinge) - (pen_action + pen_change)).masked_fill(self.failed, 0)
         self.returns += reward
+        # step() increments t before computing the reward. Keep settling in return only.
+        if self.t > self.settle:
+            terms = torch.stack((reward, reach, r_knob, r_hinge, pen_action, pen_change,
+                                 pinch, full, released, ~self.failed), 1)
+            self.episode_sums += terms.masked_fill_(self.failed[:, None], 0)
         return reward
 
     def step(self, action):
@@ -340,14 +353,17 @@ class Door:
 
     def metrics(self):
         self.check()
+        *totals, pinch, full, released, steps = self.episode_sums.unbind(1)
+        steps = steps.clamp_min(1)
         return torch.stack((self.returns, self.grasp, self.opened,
-                            self.peak[:, 1].rad2deg(), self.peak[:, 0].rad2deg(), self.failed), 1)
+                            self.peak[:, 1].rad2deg(), self.peak[:, 0].rad2deg(), self.failed,
+                            *totals, pinch/steps, full/steps, released.clamp_max(1)), 1)
 
     def _state(self):
         return dict(q=self.q, v=self.v, target=self.target, warm=wp.to_torch(self.d.qacc_warmstart),
                     time=wp.to_torch(self.d.time), previous=self.previous, filtered=self.filtered,
                     peak=self.peak, held=self.held, grasp=self.grasp, opened=self.opened,
-                    returns=self.returns, failed=self.failed)
+                    returns=self.returns, failed=self.failed, episode_sums=self.episode_sums)
 
     def snapshot(self):
         return dict(t=self.t, noisy=self.noisy, reset_rng=self.reset_rng,
@@ -361,4 +377,9 @@ class Door:
         self.srng.set_state(saved["noise_rng"])
         self.t = saved["t"]
         for key, dest in self._state().items():
+            if key == "episode_sums" and key not in saved["state"]:
+                # A legacy mid-episode checkpoint lacks the earlier components.
+                if self.t > self.settle:
+                    dest.fill_(float("nan"))
+                continue
             dest.copy_(saved["state"][key])

@@ -1,16 +1,15 @@
 """Oracle PPO, online adaptation, and short GPU benchmarks."""
 import argparse
 import csv
+import math
 from pathlib import Path
 from time import perf_counter
 
 import torch
 
-from env import Door
+from env import Door, METRICS
 from policy import History, Oracle, Policy, optimize, rollout
 from scene import config
-
-METRICS = ["return", "grasp", "open", "knob_deg", "hinge_deg", "failed"]
 
 
 def save(path, data):
@@ -26,9 +25,9 @@ def plot(folder, adapting):
     with (folder/"train.csv").open() as f:
         rows = list(csv.DictReader(f))
     fig, axes = plt.subplots(1, 2, figsize=(9, 3.5), layout="constrained")
-    for ax, keys in zip(axes, [["mse" if adapting else "reward"], ["grasp", "open"]]):
+    for ax, keys in zip(axes, [["mse" if adapting else "reward"], ["grasp", "unlock_rate", "open"]]):
         for key in keys:
-            pairs = [(int(r["steps"]), float(r[key])) for r in rows if r[key]]
+            pairs = [(int(r["steps"]), float(r[key])) for r in rows if r.get(key)]
             if pairs:
                 x, y = zip(*pairs)
                 ax.plot(x, y, ".-", label=key)
@@ -52,6 +51,7 @@ def parse():
     parser.add_argument("--envs", type=int)
     parser.add_argument("--seed", type=int)
     parser.add_argument("--clean-updates", type=int, help="absolute PPO update index to enable noise")
+    parser.add_argument("--keep-updates", type=int, nargs="+", help="retain checkpoints at absolute update indices")
     limit = parser.add_mutually_exclusive_group()
     limit.add_argument("--steps", type=int, help="additional active samples, rounded to rollout")
     limit.add_argument("--updates", type=int, help="additional optimizer iterations")
@@ -62,6 +62,8 @@ def parse():
     args = parser.parse_args()
     if any(x is not None and x <= 0 for x in (args.envs, args.steps, args.updates)):
         parser.error("envs, steps and updates must be positive")
+    if args.keep_updates and min(args.keep_updates) <= 0:
+        parser.error("--keep-updates requires positive update indices")
     if args.stage == "adapt" and not (args.resume or args.source):
         parser.error("adapt needs --from or --resume")
     if args.source and args.stage != "adapt":
@@ -99,6 +101,15 @@ def main():
     args, cfg, ck, fixed, folder = parse()
     p, method = cfg["learn"], cfg["method"]
     adapting = args.stage == "adapt"
+    keep = args.keep_updates or (ck.get("keep_updates", []) if args.resume else [])
+    log = folder/"train.csv"
+    fields = None
+    if args.resume and log.exists():
+        # Preserve the column layout when appending to an older run.
+        with log.open(newline="") as f:
+            fields = next(csv.reader(f), None)
+        if fields and "active_return" not in fields:
+            print("Resuming legacy CSV format. Use --out with a new directory to log diagnostics.")
     torch.manual_seed(cfg["seed"])
     env = Door(cfg, fixed)
     policy = Policy(cfg, env.dim, adapting).cuda()
@@ -165,7 +176,8 @@ def main():
             start_new = True
 
         end = steps >= until_step or update >= until_update
-        saving = end or update % p["save_every"] == 0 or (not adapting and update == p["clean_updates"])
+        saving = (end or update in keep or update % p["save_every"] == 0
+                  or (not adapting and update == p["clean_updates"]))
         if saving or start_new or update % p["log_every"] == 0 or update == p["clean_updates"]:
             torch.cuda.synchronize()
             now = perf_counter()
@@ -176,11 +188,14 @@ def main():
                        gpu_mib=round(peak), torch_peak_mib=round(torch.cuda.max_memory_allocated()/2**20))
             means = torch.stack(stats).mean(0).view(-1).tolist()
             row.update(zip(["mse"] if adapting else ["policy", "value", "kl"], means))
-            row.update(zip(METRICS, torch.stack(episodes).mean(0).tolist() if episodes else [""]*len(METRICS)))
+            values = torch.stack(episodes).mean(0).tolist() if episodes else []
+            row.update(dict.fromkeys(METRICS, ""))
+            row.update((key, val) for key, val in zip(METRICS, values) if not math.isnan(val))
+            row["action_std"] = teacher.std().detach().mean().item()
             print(" ".join(f"{k}={v:.6g}" if isinstance(v, float) else f"{k}={v}"
                            for k, v in row.items() if v != ""), flush=True)
-            with (folder/"train.csv").open("a", newline="") as f:
-                writer = csv.DictWriter(f, fieldnames=row)
+            with log.open("a", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=fields or row, extrasaction="ignore")
                 if f.tell() == 0:
                     writer.writeheader()
                 writer.writerow(row)
@@ -190,10 +205,12 @@ def main():
             last, last_steps = now, steps
         if saving:
             info = dict(cfg=cfg, method=method, steps=steps, update=update, fixed=fixed, policy=policy.state_dict())
-            checkpoint = dict(**info, stage=args.stage, teacher=teacher.state_dict(),
+            checkpoint = dict(**info, stage=args.stage, keep_updates=keep, teacher=teacher.state_dict(),
                               opt=opt.state_dict(), env=env.snapshot(), history=hist.current().clone(),
                               cuda_rng=torch.cuda.get_rng_state(), cpu_rng=torch.get_rng_state())
             save(folder/"last.pt", checkpoint)
+            if update in keep:
+                save(folder/f"update_{update}.pt", checkpoint)
             if adapting or policy.reactive:
                 save(folder/"deploy.pt", info)
             if not adapting and update == p["clean_updates"]:

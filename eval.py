@@ -11,9 +11,8 @@ if "--render" in sys.argv:
     os.environ.setdefault("MUJOCO_GL", "glfw")
 
 import torch
-from env import Door, wp
+from env import Door, METRICS, wp
 from policy import History, Oracle, Policy
-from train import METRICS
 
 
 class Replay:
@@ -145,9 +144,13 @@ def main():
             for i, row in enumerate(results.tolist(), start+1):
                 writer.writerow([i, *row])
             count = start+len(results)
-            ret, grasp, opened, knob, hinge, failed = (sums/count).tolist()
-            print(f"episodes={count} G={grasp:.2%} S={opened:.2%} max_knob={knob:.3f}° "
-                  f"max_hinge={hinge:.3f}° return={ret:.3f} failed={failed:.2%}", flush=True)
+            avg = dict(zip(METRICS, (sums/count).tolist()))
+            print(f"episodes={count} G={avg['grasp']:.2%} S={avg['open']:.2%} "
+                  f"unlock={avg['unlock_rate']:.2%} max_knob={avg['knob_deg']:.3f}° "
+                  f"max_hinge={avg['hinge_deg']:.3f}° return={avg['return']:.3f} "
+                  f"active_return={avg['active_return']:.3f} failed={avg['failed']:.2%}", flush=True)
+    print(" ".join(f"{key}={avg[key]:.5g}" for key in (
+        "r_reach", "r_knob", "r_hinge", "pen_action", "pen_change", "pinch_rate", "full_rate")))
 
 
 if __name__ == "__main__":

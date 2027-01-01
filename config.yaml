@@ -64,15 +64,15 @@ sensor:
   sigma_axis: 0.015
   sigma_radius: 0.001
 reward:
-  reach: 0.20
+  reach: 0.05
   length: 0.06
   eta: 0.25
   knob: 60.0
   hinge: 100.0
   knob_cap_deg: 60
   hinge_cap_deg: 30
-  action: 0.0005
-  change: 0.001
+  action: 0.000125
+  change: 0.00025
 learn:
   history: 100
   latent: 8

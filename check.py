@@ -4,9 +4,47 @@ import math
 import torch
 import warp as wp
 
-from env import Door, encode, tensor
+from env import Door, METRICS, encode, tensor
 from policy import History, Oracle, Policy, optimize, rollout
 from scene import config
+
+
+def diagnostics(e):
+    """Check active-only accounting with full, partial, absent and failed grasps."""
+    e.reset()
+    e.step(torch.zeros_like(e.target))
+    assert not e.episode_sums.any()
+    settled = e.returns.clone()
+    e.t = e.settle + 1
+    e.contact[:] = True
+    e.contact[0, 2:] = False
+    e.contact[1, 0] = False
+    e.failed[2] = True
+    e.q[:, -3] = .1
+    e.q[:, -2] = e.release
+    e.q[3, -2] = e.release / 2
+    action = torch.full_like(e.target, .5)
+    first = e._reward(action)
+    e.contact[:] = True
+    second = e._reward(action)  # No new peak, even for previously ungated progress.
+    stats = dict(zip(METRICS, e.metrics().T, strict=True))
+    r = e.cfg["reward"]
+    gate = tensor([r["eta"], 0, 0, 1, 1])
+    torch.testing.assert_close(stats["r_knob"][:5], r["knob"]*gate*e.q[:5, -2])
+    torch.testing.assert_close(stats["r_hinge"][:5], r["hinge"]*.1*tensor([r["eta"], 0, 0, 0, 1]))
+    torch.testing.assert_close(stats["pinch_rate"][:5], tensor([.5, 0, 0, 0, 0]))
+    torch.testing.assert_close(stats["full_rate"][:5], tensor([.5, .5, 0, 1, 1]))
+    torch.testing.assert_close(stats["unlock_rate"][:5], tensor([1, 1, 0, 0, 1]))
+    torch.testing.assert_close(stats["pen_action"][:3], r["action"]*tensor([6, 6, 0]))
+    torch.testing.assert_close(stats["pen_change"][:3], r["change"]*tensor([3, 3, 0]))
+    net = stats["r_reach"] + stats["r_knob"] + stats["r_hinge"] - stats["pen_action"] - stats["pen_change"]
+    torch.testing.assert_close(net, first + second)
+    torch.testing.assert_close(stats["active_return"], net)
+    torch.testing.assert_close(stats["return"], settled + net)
+    assert not e.episode_sums[2].any()
+    e.reset()
+    assert not e.episode_sums.any()
+    print("reward components and contact diagnostics ok")
 
 
 def mechanism(cfg):
@@ -61,6 +99,7 @@ def mechanism(cfg):
     cone = encode(force, None, "cone")
     torch.testing.assert_close(cone[0, 0], tensor([5, math.pi/4, .8, .6]))
     assert not cone[0, 1].any()
+    diagnostics(e)
 
 
 def methods(cfg):

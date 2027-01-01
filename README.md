@@ -33,6 +33,53 @@ python train.py adapt --resume runs/student/last.pt
 
 每次保存原子替换 `last.pt`，预训练结束另存 `clean.pt`。二阶段和 Reactive 同时生成 `deploy.pt`，仅含运行配置、计数和部署网络。评估默认使用随机物理、带噪观测、确定性均值动作。显式加 `--oracle` 才能用特权教师诊断。回放默认一个回合，录制首个世界。无桌面用 `--record`，默认 EGL。可加 `--csv 路径` 指定评估输出。
 
+## fixed_v2 固定环境对照
+
+新训练默认采用 [config.yaml](config.yaml) 中的 fixed_v2 系数。保留 [fixed_v1](runs/fixed_v1/) 的原始日志和权重。评估、续训和从教师训练学生均读取检查点里的配置，因此 fixed_v2 从头训练，单独输出到 `runs/fixed_v2/`。
+
+| 奖励系数 | fixed_v1 | fixed_v2 |
+|---|---:|---:|
+| `reach` | 0.20 | 0.05 |
+| `action` | 0.0005 | 0.000125 |
+| `change` | 0.001 | 0.00025 |
+
+三项同时缩小到 1/4，保留接近与动作惩罚的相对比例，使有效旋转和开门进度相对权重提高到原来的 4 倍。抓取门控为零时，没有新增的抓取信号。四指仍按感测中心 12 mm 半径判定。奖励结构、`length=0.06`、`eta=0.25`、`knob=60`、`hinge=100`、角度上限和 PPO 设置不变。
+
+以下命令在项目目录、已激活 `revo_tma` 环境时运行。使用与 fixed_v1 相同的 1024 个固定世界、干净观测和训练种子 42。1300 次更新约 4190 万主动样本，按 fixed_v1 吞吐量估算约 50 分钟，实际用时受接触密度和 GPU 负载影响。
+
+```bash
+python train.py oracle --method tconv --fixed --envs 1024 --seed 42 --updates 1300 \
+  --keep-updates 270 540 810 1300 --out runs/fixed_v2
+
+# 每个检查点单独保存评估 CSV，避免同名结果被覆盖
+for u in 270 540 810 1300; do
+  python eval.py "runs/fixed_v2/update_${u}.pt" --oracle --fixed --clean \
+    --episodes 128 --seed 1000 --csv "runs/fixed_v2/eval_${u}.csv"
+done
+
+# 可选，按相同条件复测旧权重，结果写到新目录
+python eval.py runs/fixed_v1/last.pt --oracle --fixed --clean --episodes 128 --seed 1000 \
+  --csv runs/fixed_v2/eval_fixed_v1.csv
+python eval.py runs/fixed_v2/last.pt --oracle --fixed --clean --render --csv runs/fixed_v2/replay.csv
+```
+
+`--keep-updates` 指定绝对更新编号，额外保留可恢复的 `update_编号.pt`。常规保存仍覆盖 `last.pt`。中断后以 **last.pt 内的更新编号** 计算剩余预算。例如已保存到第 810 次，可运行 `python train.py oracle --resume runs/fixed_v2/last.pt --updates 490`。续训继承保留列表，再次指定可替换列表。
+
+### 训练与评估指标
+
+`train.csv` 在完整回合结束时记录各环境的回合指标均值，其余行的回合字段留空。评估 CSV 每回合一行。训练动作含探索噪声，评估使用确定性动作。比较版本时优先看 `grasp`、`open`、`unlock_rate`、`failed` 以及角度分布，原始回报受权重变化影响。
+
+| 字段 | 含义 |
+|---|---|
+| `return` / `active_return` | 整回合回报 / 仅主动控制阶段的回报。前者包含 3 秒静置，后者与以下分项均排除静置及安全终止当步和之后的停放步。 |
+| `r_reach`、`r_knob`、`r_hinge` | 加权接近、旋钮、开门奖励累计值。后两项已乘抓取门控，开门还要求当前旋钮达到解锁角。 |
+| `pen_action`、`pen_change` | 加权动作和动作差分惩罚的正值累计量。 |
+| `pinch_rate`、`full_rate` | 有效主动步中拇指加恰好一指、拇指加至少两指的比例。无有效步时记 0。 |
+| `unlock_rate` | 有效主动步中旋钮曾达到 30° 的回合比例。逐回合为 0 或 1，不要求抓取门控，也不代表开门成功。 |
+| `action_std` | 仅训练日志，每个日志点记录当前 12 维探索分布标准差的均值。 |
+
+分项可按 `active_return ≈ r_reach + r_knob + r_hinge - pen_action - pen_change` 核对。`reward` 仍为日志区间内各 rollout 的平均步奖励再取均值。续写旧版 CSV 时保留原列，新诊断需用 `--out` 指定新目录。由旧检查点恢复的首个不完整回合缺少前段分项，新诊断留空，下一回合起正常记录。
+
 ## 对照实验
 
 | 方法 | 参数 | 每帧触觉 | 普通观测维度 | 训练 |
@@ -75,7 +122,7 @@ python eval.py runs/reactive/deploy.pt --episodes 4096
 
 ## 本机验证与建议预算
 
-结果在 [runs/verified](runs/verified/)。RTX 3060 Laptop 6 GB、Python 3.11、CUDA 版 PyTorch 2.14.1、mjlab 1.6.2、MuJoCo 和 MuJoCo Warp 3.11.0。短训为功能与容量验证，不能据此推断正式成功率。
+[runs/verified](runs/verified/) 保存了改用 fixed_v2 系数前的短训结果。RTX 3060 Laptop 6 GB、Python 3.11、CUDA 版 PyTorch 2.14.1、mjlab 1.6.2、MuJoCo 和 MuJoCo Warp 3.11.0。短训为功能与容量验证，不能据此推断正式成功率。
 
 1. [物理与方法检查](runs/verified/check.txt) 中，给门轴施加 1 N·m 测试负载 0.4 秒，闭锁约 0.242°，另加 0.75 N·m 旋钮测试力矩后约 59.53°。验证了锁舌位移、触片正向压缩、静置、目标限速、进度峰值和嵌套指标。加载与合成指标测试只在 check.py 中，训练和评估没有这些外力。另用离线运动学检查确认名义几何有四指同时覆盖感测区的构型，也能到达门开 16°、旋钮转 35° 的静态构型。这只证明可达。
 2. 512 个随机世界的满速合指压力测试中，200 Hz 下各环境最大耦合误差的中位数约 0.256 rad，改回本地模型的 500 Hz 和摩擦阻抗比 10 后约 0.028 rad。保留耦合比和伺服限矩，收紧耦合与关节限位的求解阻抗。初版锁舌传动在碰撞时偏软，已将传动与机械限位的求解时间常数收紧到 4 ms，保留 2 mm 安全阈值。1024 环境 PPO 最后一个完整回合批次中 1 个安全终止。
