@@ -1,0 +1,290 @@
+{
+  "backend": "Door / MuJoCo Warp",
+  "fixed": true,
+  "noisy": false,
+  "control_hz": 50,
+  "physics_hz": 500,
+  "steps": 1000,
+  "passed": 3,
+  "runs": [
+    {
+      "passed": true,
+      "controls_ok": true,
+      "metrics": {
+        "return": 118.86450958251953,
+        "grasp": 1.0,
+        "open": 1.0,
+        "knob_deg": 39.99014663696289,
+        "hinge_deg": 25.498729705810547,
+        "failed": 0.0,
+        "active_return": 118.1563949584961,
+        "r_reach": 31.8262939453125,
+        "r_knob": 41.87759017944336,
+        "r_hinge": 44.47779083251953,
+        "pen_action": 0.025119677186012268,
+        "pen_change": 0.00018027963233180344,
+        "pinch_rate": 0.0,
+        "full_rate": 0.7411764860153198,
+        "unlock_rate": 1.0
+      },
+      "stable_grasp": {
+        "time_s": 8.4,
+        "hinge_deg": -7.489868949051015e-06,
+        "knob_deg": -0.0008838936337269843,
+        "bolt_mm": -1.0955302059301175e-05,
+        "held_steps": 50,
+        "fingers": [
+          "thumb",
+          "index",
+          "middle",
+          "ring"
+        ]
+      },
+      "unlock": {
+        "time_s": 9.88,
+        "hinge_deg": -1.849670866249653e-06,
+        "knob_deg": 30.268787384033203,
+        "bolt_mm": 12.10736083984375,
+        "held_steps": 124,
+        "fingers": [
+          "thumb",
+          "index",
+          "middle",
+          "ring"
+        ]
+      },
+      "turn_35": {
+        "time_s": 10.08,
+        "hinge_deg": -2.378751787546207e-06,
+        "knob_deg": 35.27549362182617,
+        "bolt_mm": 14.110055923461914,
+        "held_steps": 134,
+        "fingers": [
+          "thumb",
+          "index",
+          "middle",
+          "ring"
+        ]
+      },
+      "open_20": {
+        "time_s": 10.98,
+        "hinge_deg": 20.409452438354492,
+        "knob_deg": 36.401702880859375,
+        "bolt_mm": 14.560831069946289,
+        "held_steps": 179,
+        "fingers": [
+          "thumb",
+          "index",
+          "middle",
+          "ring"
+        ]
+      },
+      "final": {
+        "time_s": 20.0,
+        "hinge_deg": 21.665380477905273,
+        "knob_deg": -0.0011965094599872828,
+        "bolt_mm": -1.4816462680755649e-05,
+        "held_steps": 630,
+        "fingers": [
+          "thumb",
+          "index",
+          "middle",
+          "ring"
+        ]
+      },
+      "continuous_to_end": true,
+      "max_abs_action": 0.8902609348297119,
+      "thumb_at_limit_steps": 612,
+      "max_rim_depth_mm": 3.5998470783233643,
+      "max_coupling_error_rad": 0.00630454540252684,
+      "max_bolt_error_mm": 0.0006849228289967934,
+      "max_bolt_mm": 15.995981216430664
+    },
+    {
+      "passed": true,
+      "controls_ok": true,
+      "metrics": {
+        "return": 118.83612823486328,
+        "grasp": 1.0,
+        "open": 1.0,
+        "knob_deg": 39.97932815551758,
+        "hinge_deg": 25.495136260986328,
+        "failed": 0.0,
+        "active_return": 118.12801361083984,
+        "r_reach": 31.81462860107422,
+        "r_knob": 41.86625289916992,
+        "r_hinge": 44.472373962402344,
+        "pen_action": 0.025119677186012268,
+        "pen_change": 0.00018027963233180344,
+        "pinch_rate": 0.0,
+        "full_rate": 0.7411764860153198,
+        "unlock_rate": 1.0
+      },
+      "stable_grasp": {
+        "time_s": 8.4,
+        "hinge_deg": -7.409026693494525e-06,
+        "knob_deg": -0.0009128540405072272,
+        "bolt_mm": -1.1286098015261814e-05,
+        "held_steps": 50,
+        "fingers": [
+          "thumb",
+          "index",
+          "middle",
+          "ring"
+        ]
+      },
+      "unlock": {
+        "time_s": 9.88,
+        "hinge_deg": -1.8399846339889336e-06,
+        "knob_deg": 30.272506713867188,
+        "bolt_mm": 12.108845710754395,
+        "held_steps": 124,
+        "fingers": [
+          "thumb",
+          "index",
+          "middle",
+          "ring"
+        ]
+      },
+      "turn_35": {
+        "time_s": 10.08,
+        "hinge_deg": -2.362375425946084e-06,
+        "knob_deg": 35.284236907958984,
+        "bolt_mm": 14.113553047180176,
+        "held_steps": 134,
+        "fingers": [
+          "thumb",
+          "index",
+          "middle",
+          "ring"
+        ]
+      },
+      "open_20": {
+        "time_s": 10.98,
+        "hinge_deg": 20.403881072998047,
+        "knob_deg": 36.300846099853516,
+        "bolt_mm": 14.520505905151367,
+        "held_steps": 179,
+        "fingers": [
+          "thumb",
+          "index",
+          "middle",
+          "ring"
+        ]
+      },
+      "final": {
+        "time_s": 20.0,
+        "hinge_deg": 21.615236282348633,
+        "knob_deg": -0.0011890114983543754,
+        "bolt_mm": -1.4718665624968708e-05,
+        "held_steps": 630,
+        "fingers": [
+          "thumb",
+          "index",
+          "middle",
+          "ring"
+        ]
+      },
+      "continuous_to_end": true,
+      "max_abs_action": 0.8902609348297119,
+      "thumb_at_limit_steps": 609,
+      "max_rim_depth_mm": 3.6006264686584473,
+      "max_coupling_error_rad": 0.006306896656751604,
+      "max_bolt_error_mm": 0.0006849228289967934,
+      "max_bolt_mm": 15.991622924804688
+    },
+    {
+      "passed": true,
+      "controls_ok": true,
+      "metrics": {
+        "return": 118.93202209472656,
+        "grasp": 1.0,
+        "open": 1.0,
+        "knob_deg": 39.99254608154297,
+        "hinge_deg": 25.520124435424805,
+        "failed": 0.0,
+        "active_return": 118.22390747070312,
+        "r_reach": 31.856889724731445,
+        "r_knob": 41.880104064941406,
+        "r_hinge": 44.51218795776367,
+        "pen_action": 0.025119677186012268,
+        "pen_change": 0.00018027963233180344,
+        "pinch_rate": 0.0,
+        "full_rate": 0.7411764860153198,
+        "unlock_rate": 1.0
+      },
+      "stable_grasp": {
+        "time_s": 8.4,
+        "hinge_deg": -7.393368377961451e-06,
+        "knob_deg": -0.0009256988414563239,
+        "bolt_mm": -1.1439107765909284e-05,
+        "held_steps": 50,
+        "fingers": [
+          "thumb",
+          "index",
+          "middle",
+          "ring"
+        ]
+      },
+      "unlock": {
+        "time_s": 9.88,
+        "hinge_deg": -1.8508059156374657e-06,
+        "knob_deg": 30.274572372436523,
+        "bolt_mm": 12.109675407409668,
+        "held_steps": 124,
+        "fingers": [
+          "thumb",
+          "index",
+          "middle",
+          "ring"
+        ]
+      },
+      "turn_35": {
+        "time_s": 10.08,
+        "hinge_deg": -2.368133891650359e-06,
+        "knob_deg": 35.28141784667969,
+        "bolt_mm": 14.112428665161133,
+        "held_steps": 134,
+        "fingers": [
+          "thumb",
+          "index",
+          "middle",
+          "ring"
+        ]
+      },
+      "open_20": {
+        "time_s": 10.98,
+        "hinge_deg": 20.423009872436523,
+        "knob_deg": 36.43796157836914,
+        "bolt_mm": 14.575223922729492,
+        "held_steps": 179,
+        "fingers": [
+          "thumb",
+          "index",
+          "middle",
+          "ring"
+        ]
+      },
+      "final": {
+        "time_s": 20.0,
+        "hinge_deg": 21.788291931152344,
+        "knob_deg": -0.0012079942971467972,
+        "bolt_mm": -1.4962140085117426e-05,
+        "held_steps": 630,
+        "fingers": [
+          "thumb",
+          "index",
+          "middle",
+          "ring"
+        ]
+      },
+      "continuous_to_end": true,
+      "max_abs_action": 0.8902609348297119,
+      "thumb_at_limit_steps": 620,
+      "max_rim_depth_mm": 3.5987110137939453,
+      "max_coupling_error_rad": 0.004591792821884155,
+      "max_bolt_error_mm": 0.0006849228289967934,
+      "max_bolt_mm": 15.996925354003906
+    }
+  ]
+}
